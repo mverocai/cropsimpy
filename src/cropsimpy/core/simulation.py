@@ -999,10 +999,12 @@ class Land:
         self.cer_memory = getattr(previous, "cer_memory", None) or CerOutputMemory()
         # The CSCER module survives intervening runs of other crop models.
         self._cscer_state = previous._cscer_state if previous is not None else None
+        # So does CROPGRO: the last crop that it simulated in the session, whatever ran since.
+        self._last_crgro = previous._last_crgro if previous is not None else None
         # What SenLig_Ceres (the CERES models) keeps from one run of the session to the next
         self.senlig = getattr(previous, "senlig", None) or SenLig()
         self._init_plant()
-        self._carry_crop(previous.plant if previous is not None else None)
+        self._carry_crop()
 
         self.tsomc_init = 0.0  # Carbon in the humus when the season starts, kg/ha
         self.co2enc = 0.0  # Net CO2 emitted since then, estimated from that carbon, kg C/ha
@@ -1343,16 +1345,25 @@ class Land:
             # of the root zone of the last immobilization that had P to take (PFracRts).
             self.soilpi.pfracrts = previous.soilpi.pfracrts
 
-    def _carry_crop(self, old: Plant | None, season: bool = False) -> None:
-        """Take from the crop model of the run before what it keeps from one run to the next.
+    def _carry_crop(self, season: bool = False) -> None:
+        """Take from the crop model what it keeps from its last run of the session.
 
         CSCER keeps the variables of its module that its initialization does not set (see
         `cropsimpy.crops.cscer.saved`): the crop of a run after the first starts with those
         that the crop of the run before left, for example its cold hardening. ``season`` is a
         season of a seasonal run after the first, which no ``RUNINIT`` precedes.
+
+        CROPGRO keeps its variables too (``SAVE``, see `Crgro.carry_over`), and neither the
+        run of another crop model nor a fallow, for which it skips its routines, changes them:
+        the soybean that follows a wheat or a fallow in a rotation starts with what the soybean
+        of the year before left, for example the ``SDPROR`` with which ``GROW`` computes the
+        respiration cost of the seed (``CPFSD1``) when the run starts.
         """
-        if self.plant.crgro is not None and old is not None and old.crgro is not None:
-            self.plant.crgro.carry_over(old.crgro, season)
+        crgro = self.plant.crgro
+        if crgro is not None:
+            if self._last_crgro is not None:
+                crgro.carry_over(self._last_crgro, season)
+            self._last_crgro = crgro
         cscer = self.plant.cscer
         if cscer is not None:
             if self._cscer_state is not None:
@@ -1381,7 +1392,7 @@ class Land:
             # HARVRES of the season before (see `_carry_over`)
             self.soilorg.harvres = _harvres(old)
         self._init_plant()
-        self._carry_crop(old, season=True)
+        self._carry_crop(season=True)
         self.totir = 0.0
         self.irramt = 0.0
 
