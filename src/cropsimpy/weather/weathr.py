@@ -889,7 +889,14 @@ class Weathr:
             yrend = self.wthmod.rate(v.yrdoy, v, self.fileww, control, real=self._real)
             if yrend > 0:
                 self.yrend = yrend
-        v.cpred += v.rain
+        if self._real:
+            # WEATHER % CPRED = WEATHER % CPRED + RAIN is a REAL sum: with rain given to two
+            # decimals the exact sum is often half a unit of the decimal that OPWEATH writes.
+            from cropsimpy.core.fortran import single
+
+            v.cpred = single(v.cpred + single(v.rain))
+        else:
+            v.cpred += v.rain
         self._derive(doy)
         return v
 
